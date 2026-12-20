@@ -1,5 +1,11 @@
 package pancawati.sdn.ui
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
@@ -43,7 +49,7 @@ private val collections = mapOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PancawatiApp() {
+fun PancawatiApp(activity: Activity) {
     if (BuildConfig.FIREBASE_API_KEY.isBlank() || BuildConfig.FIREBASE_PROJECT_ID.isBlank() || BuildConfig.FIREBASE_APP_ID.isBlank()) {
         ConfigurationRequiredScreen()
         return
@@ -54,16 +60,50 @@ fun PancawatiApp() {
     var error by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf("home") }
     val scope = rememberCoroutineScope()
+    val googleClient = remember(activity) {
+        val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestIdToken(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            .build()
+        GoogleSignIn.getClient(activity, options)
+    }
+    val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            try {
+                val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(ApiException::class.java)
+                val token = account.idToken.orEmpty()
+                loading = true; error = ""
+                scope.launch {
+                    try { user = repo.loginWithGoogle(token); selected = "home" }
+                    catch (e: Exception) { error = e.localizedMessage ?: "Login Google gagal." }
+                    finally { loading = false }
+                }
+            } catch (e: Exception) { error = e.localizedMessage ?: "Pemilihan akun Google dibatalkan atau gagal." }
+        }
+    }
 
     if (user == null) {
-        LoginScreen(loading, error, onLogin = { login, pass ->
-            loading=true; error=""
-            scope.launch {
-                try { user=repo.login(login,pass); selected="home" }
-                catch(e:Exception) { error=e.message ?: "Gagal masuk." }
-                loading=false
+        LoginScreen(
+            loading = loading,
+            error = error,
+            onLogin = { login, pass ->
+                loading = true; error = ""
+                scope.launch {
+                    try { user = repo.login(login, pass); selected = "home" }
+                    catch (e: Exception) { error = e.localizedMessage ?: "Gagal masuk." }
+                    finally { loading = false }
+                }
+            },
+            onGoogle = { error = ""; googleLauncher.launch(googleClient.signInIntent) },
+            onRegister = { name, username, email, password, kelas ->
+                loading = true; error = ""
+                scope.launch {
+                    try { user = repo.registerStudent(name, username, email, password, kelas); selected = "home" }
+                    catch (e: Exception) { error = e.localizedMessage ?: "Pendaftaran gagal." }
+                    finally { loading = false }
+                }
             }
-        })
+        )
     } else {
         val active = user!!
         Scaffold(
@@ -104,26 +144,59 @@ fun PancawatiApp() {
 }
 
 @Composable
-private fun LoginScreen(loading:Boolean,error:String,onLogin:(String,String)->Unit) {
-    var login by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
-        Image(painterResource(R.mipmap.ic_launcher),contentDescription="Logo SDN PANCAWATI",modifier=Modifier.size(112.dp))
-        Text("SIM SDN PANCAWATI",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-        Text("Masuk ke akun sekolah",Modifier.padding(bottom=24.dp))
-        OutlinedTextField(login,{login=it},label={Text("Email terdaftar")},singleLine=true,modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(pass,{pass=it},label={Text("Kata sandi")},singleLine=true,modifier=Modifier.fillMaxWidth())
-        if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(8.dp))
-        Button(onClick={onLogin(login.trim(),pass)},enabled=!loading && login.isNotBlank() && pass.isNotBlank(),modifier=Modifier.fillMaxWidth().padding(top=14.dp)) {
-            if(loading) CircularProgressIndicator(Modifier.size(18.dp)) else Text("Masuk ke Sistem")
+private fun LoginScreen(
+    loading: Boolean,
+    error: String,
+    onLogin: (String, String) -> Unit,
+    onGoogle: () -> Unit,
+    onRegister: (String, String, String, String, String) -> Unit
+) {
+    var login by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var showRegister by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var kelas by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Image(painterResource(R.mipmap.ic_launcher), contentDescription = "Logo SDN PANCAWATI", modifier = Modifier.size(104.dp))
+        Text("SDN PANCAWATI", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(if (showRegister) "Pendaftaran akun siswa" else "Masuk ke akun sekolah", Modifier.padding(bottom = 20.dp))
+        if (showRegister) {
+            OutlinedTextField(name, { name = it }, label = { Text("Nama lengkap siswa") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(username, { username = it.trim().lowercase() }, label = { Text("Username (4-20 karakter)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(email, { email = it }, label = { Text("Email aktif") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(newPass, { newPass = it }, label = { Text("Buat kata sandi (min. 6 karakter)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(kelas, { kelas = it }, label = { Text("Kelas (contoh: 4A)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(onClick = { onRegister(name.trim(), username.trim(), email.trim(), newPass, kelas.trim()) }, enabled = !loading && name.isNotBlank() && username.matches(Regex("^[a-zA-Z0-9_]{4,20}$")) && email.contains("@") && newPass.length >= 6, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp)) else Text("Daftar sebagai Siswa")
+            }
+            TextButton(onClick = { showRegister = false }) { Text("Kembali ke Login") }
+        } else {
+            OutlinedTextField(login, { login = it }, label = { Text("Email atau username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(pass, { pass = it }, label = { Text("Kata sandi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(onClick = { onLogin(login.trim(), pass) }, enabled = !loading && login.isNotBlank() && pass.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp)) else Text("Masuk ke Sistem")
+            }
+            OutlinedButton(onClick = onGoogle, enabled = !loading && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Text("Masuk dengan Google")
+            }
+            TextButton(onClick = { showRegister = true }) { Text("Daftar sebagai Siswa") }
         }
-        Text("Akun siswa/staf dibuat dan dikelola oleh administrator sekolah.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=16.dp))
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
+        Text("Pendaftaran siswa memerlukan verifikasi dan persetujuan sekolah sesuai kebijakan administrator.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
 @Composable
 private fun HomeScreen(user:pancawati.sdn.data.SchoolUser) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Sistem Informasi Manajemen SDN PANCAWATI",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        Text("SDN PANCAWATI",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
         Text("Selamat datang, ${user.name.ifBlank{user.username}}",Modifier.padding(vertical=8.dp))
         Text("${user.role} • ${user.kelas}",style=MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(18.dp))
