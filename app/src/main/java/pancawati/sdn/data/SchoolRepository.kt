@@ -19,20 +19,45 @@ class SchoolRepository {
     val currentUser get() = auth.currentUser
 
     suspend fun login(identifier: String, password: String): SchoolUser {
-        require(identifier.isNotBlank()) { "Masukkan email atau username." }
-        require(password.isNotBlank()) { "Kata sandi wajib diisi." }
-        if (identifier.contains("@")) {
-            auth.signInWithEmailAndPassword(identifier.trim(), password).await()
-        } else {
-            val username = normalizeUsername(identifier)
-            val result = functions.getHttpsCallable("usernameLogin")
-                .call(mapOf("username" to username, "password" to password)).await()
-            val customToken = (result.data as? Map<*, *>)?.get("customToken") as? String
-                ?: error("Server login username tidak mengembalikan token yang valid.")
-            auth.signInWithCustomToken(customToken).await()
-        }
-        return profileOrCreateBasic()
+    
+suspend fun login(identifier: String, password: String): SchoolUser {
+    require(identifier.isNotBlank()) {
+        "Masukkan email atau username."
     }
+    require(password.isNotBlank()) {
+        "Kata sandi wajib diisi."
+    }
+
+    if (identifier.contains("@")) {
+        auth.signInWithEmailAndPassword(
+            identifier.trim(),
+            password
+        ).await()
+    } else {
+        val username = normalizeUsername(identifier)
+
+        val result = functions
+            .getHttpsCallable("usernameLogin")
+            .call(
+                mapOf(
+                    "username" to username,
+                    "password" to password
+                )
+            ).await()
+
+        val responseData = result.getData() as? Map<*, *>
+
+        val customToken = responseData
+            ?.get("customToken") as? String
+            ?: error(
+                "Server login username tidak mengembalikan token yang valid."
+            )
+
+        auth.signInWithCustomToken(customToken).await()
+    }
+
+    return profileOrCreateBasic()
+}
 
     suspend fun loginWithGoogle(idToken: String): SchoolUser {
         require(idToken.isNotBlank()) { "Token Google kosong. Coba masuk kembali." }
