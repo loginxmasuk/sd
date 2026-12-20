@@ -1,6 +1,10 @@
 {
-  "name": "sdn-pancawati-admin-bootstrap",
+  "name": "sdn-pancawati-functions",
   "private": true,
-  "scripts": { "bootstrap-admin": "node bootstrap-admin.js" },
-  "dependencies": { "firebase-admin": "^13.0.2" }
+  "engines": { "node": "20" },
+  "scripts": { "bootstrap-admin": "node bootstrap-admin.js", "deploy": "firebase deploy --only functions" },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.3.2"
+  }
 }
