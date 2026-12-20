@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import pancawati.sdn.ui.PancawatiApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
