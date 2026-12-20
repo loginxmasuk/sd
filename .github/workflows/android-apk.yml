@@ -1,0 +1,113 @@
+
+name: Build SDN PANCAWATI Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pancawati-android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and Publish APK
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Mengambil source code repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. Menyiapkan Java
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 3. Menyiapkan Gradle
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # 4. Menyiapkan konfigurasi Firebase
+      - name: Configure Firebase Secrets
+        shell: bash
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          {
+            printf 'FIREBASE_API_KEY=%s\n' "$FIREBASE_API_KEY"
+            printf 'FIREBASE_APP_ID=%s\n' "$FIREBASE_APP_ID"
+            printf 'FIREBASE_PROJECT_ID=%s\n' "$FIREBASE_PROJECT_ID"
+            printf 'FIREBASE_STORAGE_BUCKET=%s\n' "$FIREBASE_STORAGE_BUCKET"
+            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID"
+          } > secrets.properties
+
+      # 5. Memeriksa Gradle
+      - name: Check Gradle
+        run: gradle --version
+
+      # 6. Build APK Android
+      - name: Build Android APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      # 7. Memeriksa hasil APK
+      - name: Verify APK
+        run: |
+          if [ ! -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            echo "APK tidak ditemukan!"
+            exit 1
+          fi
+
+          mkdir -p release-apk
+
+          cp app/build/outputs/apk/debug/app-debug.apk \
+            release-apk/SDNPANCAWATI.apk
+
+      # 8. Menentukan nomor versi release otomatis
+      - name: Generate Release Version
+        id: version
+        shell: bash
+        run: |
+          VERSION="android-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "name=SDN PANCAWATI $VERSION" >> "$GITHUB_OUTPUT"
+
+      # 9. Menyimpan APK sebagai Artifact
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDNPANCAWATI-APK
+          path: release-apk/SDNPANCAWATI.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      # 10. Membuat GitHub Release otomatis
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            release-apk/SDNPANCAWATI.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
