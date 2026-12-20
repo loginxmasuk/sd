@@ -23,6 +23,6 @@ class MainActivity : ComponentActivity() {
                 .build()
             FirebaseApp.initializeApp(this, options)
         }
-        setContent { MaterialTheme { PancawatiApp() } }
+        setContent { MaterialTheme { PancawatiApp(activity = this) } }
     }
 }
