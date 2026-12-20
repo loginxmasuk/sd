@@ -3,23 +3,31 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function admin() { return signedIn() && request.auth.token.admin == true; }
-    function ownerOrAdmin() {
-      return signedIn() && (admin() || resource.data.createdBy == request.auth.uid);
-    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || admin());
-      allow create, update, delete: if admin();
+      // A user may create only their own basic student profile. Role cannot be elevated.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'Siswa'
+        && request.resource.data.keys().hasOnly(['uid','email','username','name','role','kelas','createdAt']);
+      allow update: if admin() || (signedIn() && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.uid == resource.data.uid);
+      allow delete: if admin();
     }
+
+    // Username directory is private. Only trusted Cloud Functions (Admin SDK) may access it.
     match /userDirectory/{username} {
-      allow read: if signedIn();
-      allow write: if admin();
+      allow read, write: if false;
     }
+
     match /{collection}/{doc} {
-      allow read: if signedIn() && collection != "users" && collection != "userDirectory";
-      allow create: if signedIn() && collection != "users" && collection != "userDirectory"
-                    && request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if signedIn() && collection != "users" && collection != "userDirectory"
-                            && ownerOrAdmin();
+      allow read: if signedIn() && collection != 'users' && collection != 'userDirectory';
+      allow create: if signedIn() && collection != 'users' && collection != 'userDirectory'
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if signedIn() && collection != 'users' && collection != 'userDirectory'
+        && (admin() || resource.data.createdBy == request.auth.uid);
     }
   }
 }
